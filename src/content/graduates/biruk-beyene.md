@@ -21,4 +21,4 @@ projectLinks:
 
 I'm a software engineer who builds secure, well-tested web, mobile, and desktop applications, from API design through deployment. My core stack is TypeScript, React, Next.js, NestJS, and PostgreSQL, and I apply AI through agentic workflows and MCP integrations.
 
-I hold a B.A.S. in Application Development from North Seattle College, where I'm now a Teaching Assistant mentoring capstone teams on architecture and database security.
+I hold a B.A.S. in Application Development from North Seattle College, where I'm now a Teaching Assistant mentoring students on architecture and database security.
