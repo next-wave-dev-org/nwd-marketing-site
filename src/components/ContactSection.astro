@@ -1,6 +1,11 @@
 ---
 // src/components/ContactSection.astro
+
+// Turnstile site keys are public. Without PUBLIC_TURNSTILE_SITE_KEY set, fall back to
+// Cloudflare's always-pass test key so local dev works.
+const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
 ---
+<script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div class="w-full flex flex-col items-center">
 
   <section id="contact-section" class="relative mx-auto flex w-full max-w-[1125px] flex-col md:rounded-[10px] md:bg-surface md:border md:border-border-subtle px-6 md:px-12 xl:px-[94px] py-6 md:py-12 xl:py-[60px] md:shadow-2xl font-sans text-text-heading mt-6 md:mt-0">
@@ -17,7 +22,7 @@
               <form class="nwd-contact-form flex flex-col gap-6">
                   
                   <div class="nwd-form-error hidden w-full rounded-[10px] bg-red-900/40 border border-red-500 p-4 text-center md:text-left">
-                    <span class="font-sans text-[14px] md:text-[16px] font-bold text-red-200">There was a network error sending your message. Please check your connection and try again.</span>
+                    <span class="nwd-form-error-text font-sans text-[14px] md:text-[16px] font-bold text-red-200">There was a network error sending your message. Please check your connection and try again.</span>
                   </div>
 
                   <div class="flex flex-col gap-2">
@@ -45,7 +50,15 @@
                       <label for="entry.682184233" class="font-sans text-[16px] md:text-[20px] font-semibold text-text-heading">Your message</label>
                       <textarea id="entry.682184233" name="entry.682184233" required class="h-[130px] md:h-[150px] w-full rounded-[10px] border border-border-subtle bg-background p-4 text-text-heading outline-none resize-none focus-visible:ring-2 focus-visible:ring-accent-cyan focus-visible:border-transparent transition-all"></textarea>
                   </div>
-                  
+
+                  <!-- Honeypot: hidden from people, filled in by bots. Name must match functions/api/contact.ts -->
+                  <div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">
+                      <label for="company_website">Company website</label>
+                      <input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off" />
+                  </div>
+
+                  <div class="cf-turnstile" data-sitekey={turnstileSiteKey} data-theme="auto"></div>
+
                   <button type="submit" class="nwd-submit-btn mt-2 md:mt-5 h-[55px] md:h-[60px] w-full rounded-[30px] bg-gradient-to-r from-accent-primary to-accent-secondary font-roboto text-[18px] md:text-[24px] font-medium text-text-heading transition-all hover:opacity-90 shadow-md focus-visible:ring-2 focus-visible:ring-accent-cyan focus-visible:ring-offset-2 outline-none">
                       Submit
                   </button>
@@ -74,6 +87,12 @@
 </div>
 
 <script>
+  declare global {
+    interface Window {
+      turnstile?: { reset: (widget?: HTMLElement | string) => void };
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     const forms = document.querySelectorAll('.nwd-contact-form');
     
@@ -84,31 +103,49 @@
         const formData = new FormData(formElement);
         const submitBtn = formElement.querySelector('.nwd-submit-btn') as HTMLButtonElement;
         const errorContainer = formElement.querySelector('.nwd-form-error');
-        
-        submitBtn.disabled = true;
-        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
-        submitBtn.textContent = 'Sending...';
-        
-        if (errorContainer) {
-          errorContainer.classList.add('hidden');
-        }
-        
-        fetch('https://docs.google.com/forms/d/e/1FAIpQLSf0_xJGsi1Gx41D-qI9sgpXkuoyIBFavaZZ0TuvbRkHCF2ShA/formResponse', {
-          method: 'POST',
-          mode: 'no-cors',
-          body: formData
-        })
-        .then(() => { 
-          window.location.href = '/success'; 
-        })
-        .catch((error) => {
-          console.error('Error submitting form:', error);
-          if (errorContainer) {
-            errorContainer.classList.remove('hidden');
-          }
+        const errorText = formElement.querySelector('.nwd-form-error-text');
+        const turnstileWidget = formElement.querySelector('.cf-turnstile') as HTMLElement | null;
+
+        const showError = (message: string) => {
+          if (errorText) errorText.textContent = message;
+          errorContainer?.classList.remove('hidden');
           submitBtn.disabled = false;
           submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
           submitBtn.textContent = 'Submit';
+          // Turnstile tokens are single-use, so get a fresh one before the next try.
+          if (turnstileWidget) window.turnstile?.reset(turnstileWidget);
+        };
+
+        const token = formData.get('cf-turnstile-response');
+        if (typeof token !== 'string' || token === '') {
+          showError('Please wait for the verification check to finish, then submit again.');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        submitBtn.textContent = 'Sending...';
+        errorContainer?.classList.add('hidden');
+
+        fetch('/api/contact', {
+          method: 'POST',
+          body: formData
+        })
+        .then(async (res) => {
+          if (res.ok) {
+            window.location.href = '/success';
+            return;
+          }
+          const data = await res.json().catch(() => ({}));
+          if (data.error === 'verification_failed') {
+            showError('We couldn\'t verify you\'re human. Please try again.');
+          } else {
+            showError('Something went wrong sending your message. Please try again, or email support@nextwavedev.org.');
+          }
+        })
+        .catch((error) => {
+          console.error('Error submitting form:', error);
+          showError('There was a network error sending your message. Please check your connection and try again.');
         });
       });
     });
